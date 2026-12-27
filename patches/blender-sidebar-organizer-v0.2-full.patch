@@ -18,7 +18,7 @@ index 8c222f39..563904d5 100644
  from bpy.app.translations import (
      contexts as i18n_contexts,
      pgettext_iface as iface_,
-@@ -329,6 +335,165 @@ class USERPREF_PT_interface_editors(InterfacePanel, CenterAlignMixIn, Panel):
+@@ -329,6 +335,169 @@ class USERPREF_PT_interface_editors(InterfacePanel, CenterAlignMixIn, Panel):
          col.prop(view, "factor_display_type")
  
  
@@ -68,7 +68,11 @@ index 8c222f39..563904d5 100644
 +        system = context.preferences.system
 +        self.alias = _sidebar_mapping(system.panel_tabs_aliases).get(self.category, "")
 +        self.group = _sidebar_mapping(system.panel_tabs_groups).get(self.category, "")
-+        self.color = int(_sidebar_mapping(system.panel_tabs_colors).get(self.category, "0") or 0)
++        raw_color = _sidebar_mapping(system.panel_tabs_colors).get(self.category, "0") or "0"
++        try:
++            self.color = max(0, min(8, int(raw_color)))
++        except ValueError:
++            self.color = 0
 +        self.favorite = self.category in _sidebar_items(system.panel_tabs_favorites)
 +        self.hidden = self.category in _sidebar_items(system.panel_tabs_hidden)
 +        return context.window_manager.invoke_props_dialog(self, width=360)
@@ -184,7 +188,7 @@ index 8c222f39..563904d5 100644
  class USERPREF_PT_interface_temporary_windows(InterfacePanel, CenterAlignMixIn, Panel):
      bl_label = "Temporary Editors"
      bl_parent_id = "USERPREF_PT_interface_editors"
-@@ -3063,6 +3228,8 @@ class USERPREF_PT_experimental_tweaks(ExperimentalPanel, Panel):
+@@ -3063,6 +3232,8 @@ class USERPREF_PT_experimental_tweaks(ExperimentalPanel, Panel):
  # Order of registration defines order in UI,
  # so dynamically generated classes are "injected" in the intended order.
  classes = (
@@ -193,7 +197,7 @@ index 8c222f39..563904d5 100644
      USERPREF_PT_theme_user_interface,
      *ThemeGenericClassGenerator.generate_panel_classes_for_wcols(),
      USERPREF_HT_header,
-@@ -3074,6 +3241,8 @@ classes = (
+@@ -3074,6 +3245,8 @@ classes = (
  
      USERPREF_PT_interface_display,
      USERPREF_PT_interface_editors,
@@ -287,7 +291,7 @@ index 02065a24..c22dd25e 100644
  
 +  if (U.flag & USER_FLAG_PANEL_TABS_HORIZONTAL_TEXT) {
 +    layout.separator();
-+    if (region->runtime->category[0] != '\0') {
++    if (region->runtime->category && region->runtime->category[0] != '\0') {
 +      PointerRNA edit_ptr = layout.op("PREFERENCES_OT_sidebar_category_edit",
 +                                      IFACE_("Organize Active Category..."),
 +                                      ICON_GREASEPENCIL);
@@ -314,7 +318,7 @@ index b1d94e3c..bdf5ef2a 100644
  
  #include "MEM_guardedalloc.h"
  
-@@ -790,11 +792,271 @@ void panel_header_buttons_end(Panel *panel)
+@@ -790,11 +792,279 @@ void panel_header_buttons_end(Panel *panel)
    }
  }
  
@@ -497,14 +501,22 @@ index b1d94e3c..bdf5ef2a 100644
 +    if (favorites_first && a.favorite != b.favorite) {
 +      return a.favorite;
 +    }
-+    if (group_headers && a.group != b.group) {
++    if (group_headers) {
 +      if (a.group.empty() != b.group.empty()) {
 +        return !a.group.empty();
 +      }
-+      return BLI_strcasecmp_natural(a.group.c_str(), b.group.c_str()) < 0;
++      if (!a.group.empty()) {
++        const int group_cmp = BLI_strcasecmp_natural(a.group.c_str(), b.group.c_str());
++        if (group_cmp != 0) {
++          return group_cmp < 0;
++        }
++      }
 +    }
 +    if (sort_mode == USER_PANEL_TABS_SORT_ALPHABETICAL) {
-+      return BLI_strcasecmp_natural(a.label.c_str(), b.label.c_str()) < 0;
++      const int label_cmp = BLI_strcasecmp_natural(a.label.c_str(), b.label.c_str());
++      if (label_cmp != 0) {
++        return label_cmp < 0;
++      }
 +    }
 +    if (sort_mode == USER_PANEL_TABS_SORT_CUSTOM) {
 +      if ((a.custom_order >= 0) != (b.custom_order >= 0)) {
@@ -587,7 +599,7 @@ index b1d94e3c..bdf5ef2a 100644
      }
    }
  
-@@ -1423,8 +1685,9 @@ static void expand_panel_region(bContext &C, ARegion *region)
+@@ -1423,8 +1693,9 @@ static void expand_panel_region(bContext &C, ARegion *region)
  {
    const float aspect = BLI_rctf_size_y(&region->v2d.cur) /
                         (BLI_rcti_size_y(&region->v2d.mask) + 1);
@@ -598,7 +610,7 @@ index b1d94e3c..bdf5ef2a 100644
                                aspect);
    if (!too_narrow) {
      return;
-@@ -1432,7 +1695,7 @@ static void expand_panel_region(bContext &C, ARegion *region)
+@@ -1432,7 +1703,7 @@ static void expand_panel_region(bContext &C, ARegion *region)
    /* Enlarge region. */
    int new_width = region->runtime->type->prefsizex ? region->runtime->type->prefsizex : 250;
  
@@ -607,7 +619,7 @@ index b1d94e3c..bdf5ef2a 100644
      region->runtime->type->prefsizex = UI_SIDEBAR_PANEL_WIDTH;
      new_width = UI_SIDEBAR_PANEL_WIDTH;
    }
-@@ -1469,9 +1732,9 @@ void panel_category_tabs_draw_all(const bContext *C,
+@@ -1469,9 +1740,9 @@ void panel_category_tabs_draw_all(const bContext *C,
                         (BLI_rcti_size_y(&region->v2d.mask) + 1);
    const float zoom = 1.0f / aspect;
    const int px = U.pixelsize;
@@ -619,7 +631,7 @@ index b1d94e3c..bdf5ef2a 100644
    const int tab_v_pad_text = round_fl_to_int(TABS_PADDING_TEXT_FACTOR * dpi_fac * zoom) + 2 * px;
    /* Padding between tabs. */
    const int tab_v_pad = round_fl_to_int(TABS_PADDING_BETWEEN_FACTOR * dpi_fac * zoom);
-@@ -1519,8 +1782,9 @@ void panel_category_tabs_draw_all(const bContext *C,
+@@ -1519,8 +1790,9 @@ void panel_category_tabs_draw_all(const bContext *C,
      immUnbindProgram();
    }
    /* If the area is too small to show panels, then don't show any tabs as active. */
@@ -630,7 +642,7 @@ index b1d94e3c..bdf5ef2a 100644
                                aspect);
    /* #widget_roundbox_set has this correction, keep in sync. */
    const int align_pad = (!region->overlap && !is_left) ? px : 0;
-@@ -1547,7 +1811,24 @@ void panel_category_tabs_draw_all(const bContext *C,
+@@ -1547,7 +1819,24 @@ void panel_category_tabs_draw_all(const bContext *C,
  
    uiDefBut(block, ButtonType::Sepr, "", 0, 0, w, tab_v_pad, nullptr, 0.0, 0.0, "");
  
@@ -655,7 +667,7 @@ index b1d94e3c..bdf5ef2a 100644
  
    /* Check the region type supports categories to avoid an assert
     * for showing 3D view panels in the properties space. */
-@@ -1561,54 +1842,141 @@ void panel_category_tabs_draw_all(const bContext *C,
+@@ -1561,54 +1850,145 @@ void panel_category_tabs_draw_all(const bContext *C,
    PointerRNA ptr = RNA_pointer_create_discrete(
        reinterpret_cast<ID *>(CTX_wm_screen(C)), RNA_Region, region);
    PropertyRNA *prop = RNA_struct_find_property(&ptr, "active_panel_category");
@@ -712,6 +724,7 @@ index b1d94e3c..bdf5ef2a 100644
 +          const std::string collapsed_group_key = "@group:" + group;
 +          panel_category_list_toggle(
 +              U.panel_tabs_hidden, sizeof(U.panel_tabs_hidden), collapsed_group_key);
++          U.runtime.is_dirty = true;
 +          WM_main_add_notifier(NC_WINDOW, nullptr);
 +        });
 +        uiDefBut(block,
@@ -726,6 +739,9 @@ index b1d94e3c..bdf5ef2a 100644
 +                 0.0,
 +                 "");
 +        current_group = item.group;
++      }
++      else if (item.group.empty()) {
++        current_group.clear();
 +      }
 +      if (group_collapsed && !is_active) {
 +        continue;
@@ -833,7 +849,7 @@ index b1d94e3c..bdf5ef2a 100644
        button_func_quick_tooltip_set(
            button, [category = std::string(category_id)](const blender::ui::Button * /*but*/) {
              return TIP_(category);
-@@ -1634,7 +2002,7 @@ void panel_category_tabs_draw_all(const bContext *C,
+@@ -1634,7 +2014,7 @@ void panel_category_tabs_draw_all(const bContext *C,
          [category = std::string(category_id),
           active = std::string(category_id_active),
           too_narrow](const Button &) -> bool { return category == active && !too_narrow; });
@@ -842,7 +858,7 @@ index b1d94e3c..bdf5ef2a 100644
        uiDefBut(block, ButtonType::Sepr, "", 0, 0, w, tab_v_pad, nullptr, 0.0, 0.0, "");
      }
    }
-@@ -1649,7 +2017,7 @@ void panel_category_tabs_draw_all(const bContext *C,
+@@ -1649,7 +2029,7 @@ void panel_category_tabs_draw_all(const bContext *C,
  
    block_translate(block, 0, region->category_scroll);
  
@@ -851,7 +867,7 @@ index b1d94e3c..bdf5ef2a 100644
    if (!is_alpha) {
      for (Button &button : block->buttons()) {
        button.drawflag |= is_left ? BUT_ALIGN_RIGHT : BUT_ALIGN_LEFT;
-@@ -2509,7 +2877,7 @@ static bool panel_categories_tab_is_mouse_over(ARegion *region, const wmEvent *e
+@@ -2509,7 +2889,7 @@ static bool panel_categories_tab_is_mouse_over(ARegion *region, const wmEvent *e
    const float aspect = BLI_rctf_size_y(&region->v2d.cur) /
                         (BLI_rcti_size_y(&region->v2d.mask) + 1);
    const float zoom = 1.0f / aspect;
@@ -860,7 +876,7 @@ index b1d94e3c..bdf5ef2a 100644
    const bool is_left = RGN_ALIGN_ENUM_FROM_MASK(region->alignment) != RGN_ALIGN_RIGHT;
  
    const View2D *v2d = &region->v2d;
-@@ -2632,10 +3000,10 @@ int handler_panel_region(bContext *C,
+@@ -2632,10 +3012,10 @@ int handler_panel_region(bContext *C,
        if (active_button && active_button->hardmax == val) {
          const float aspect = BLI_rctf_size_y(&region->v2d.cur) /
                               (BLI_rcti_size_y(&region->v2d.mask) + 1);
@@ -874,7 +890,7 @@ index b1d94e3c..bdf5ef2a 100644
          if (too_narrow) {
            expand_panel_region(*C, region);
          }
-@@ -2643,7 +3011,7 @@ int handler_panel_region(bContext *C,
+@@ -2643,7 +3023,7 @@ int handler_panel_region(bContext *C,
            /* Minimize region. */
            region->runtime->type->prefsizex = int(float(BLI_rcti_size_x(&region->winrct) + 1) /
                                                   UI_SCALE_FAC * aspect);
